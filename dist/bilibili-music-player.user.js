@@ -6250,9 +6250,11 @@
 			}));
 		}
 		setVolume(volume) {
+			const normalized = Math.min(1, Math.max(0, volume));
+			if (this.data.peek().volume === normalized) return;
 			this.commitLibrary((data) => ({
 				...data,
-				volume: Math.min(1, Math.max(0, volume))
+				volume: normalized
 			}));
 		}
 		requestTrack(track, currentTime = track.startTime) {
@@ -6872,6 +6874,10 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 		}
 		start() {
 			this.store.start();
+			this.state.value = {
+				...this.state.peek(),
+				volume: this.store.data.peek().volume
+			};
 			this.syncPlaylistContext();
 			this.previousSession = this.store.session.peek();
 			this.stopStoreObservation = (0, _preact_signals.effect)(() => {
@@ -6942,9 +6948,21 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 				this.media.volume = normalized;
 				this.media.muted = false;
 			}
+			this.state.value = {
+				...this.state.peek(),
+				volume: normalized,
+				muted: false
+			};
 		}
 		toggleMute() {
-			if (this.media) this.media.muted = !this.media.muted;
+			if (this.media) {
+				this.media.muted = !this.media.muted;
+				return;
+			}
+			this.state.value = {
+				...this.state.peek(),
+				muted: !this.state.peek().muted
+			};
 		}
 		setPlayMode(mode) {
 			this.store.setPlayMode(mode);
@@ -7005,11 +7023,13 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 				this.state.value = {
 					...INITIAL_RUNTIME_STATE,
 					volume: this.store.data.peek().volume,
+					muted: this.state.peek().muted,
 					playbackContext
 				};
 				return;
 			}
 			media.volume = this.store.data.peek().volume;
+			if (this.state.peek().muted) media.muted = true;
 			const controller = new AbortController();
 			const options = { signal: controller.signal };
 			this.mediaEvents = controller;

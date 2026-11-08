@@ -342,10 +342,21 @@ export class AppStore {
     this.commitSession((session) => ({ ...session, playMode }));
   }
 
+  /**
+   * 保存音量。
+   *
+   * 音量条按 `input` 事件逐步上报，一次拖动会来十几帧；值没变就不写，
+   * 免得每个重复帧都产生一次 `GM_setValue` 与跨标签页广播。
+   */
   setVolume(volume: number): void {
+    const normalized = Math.min(1, Math.max(0, volume));
+    if (this.data.peek().volume === normalized) {
+      return;
+    }
+
     this.commitLibrary((data) => ({
       ...data,
-      volume: Math.min(1, Math.max(0, volume)),
+      volume: normalized,
     }));
   }
 

@@ -54,6 +54,27 @@ npm run test:e2e
 
 测试优先使用系统 Chrome，其次使用系统 Edge，也可以通过 `CHROME_PATH` 指定浏览器。
 
+## 回归检查规则表
+
+原则：**同一个问题被纠正第二次，就把它变成「一犯就报错」的自动检查**，而不是再补一条口头约定。下表的每一行都必须指向一个真会失败的检查，不写「注意」「记得」这类无法执行的条目。
+
+| 规则                                                                                                                                                                                      | 由什么拦住                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 歌曲行及其子元素不得带 `draggable`：HTML5 原生拖动会在按住移动时抢走手势，先给指针流发 `pointercancel`，真实鼠标就完全拖不动                                                              | [track-reorder.spec.ts](../tests/e2e/track-reorder.spec.ts) 的 `page.mouse` 真鼠标拖动用例；合成 `dispatchEvent` 测不出这条                                                                                                              |
+| 一次拖动全程必须共用同一个 `pointerId`，否则后续 `pointermove` 被当成别的指针丢弃                                                                                                         | 同上：`pointerInit(pointerId, …)` 与 `dragTo` / `endDrag` 共用同一 id                                                                                                                                                                    |
+| 长按阈值改动必须同步 e2e 里的 `LONG_PRESS_MS`                                                                                                                                             | [track-reorder.spec.ts](../tests/e2e/track-reorder.spec.ts) 与 [track-batch-delete.spec.ts](../tests/e2e/track-batch-delete.spec.ts) 的常量，注释指向 [use-track-reorder.ts](../src/app/use-track-reorder.ts) 的 `REORDER_LONG_PRESS_MS` |
+| 行内「长按不介入」的元素只能用 `.row-action` / `.row-select` / `input` / `select` / `textarea` / `a`，**不能写 `button`**：歌曲主体 `.track-main` 本身就是 `<button>`，写上整行就无法长按 | [track-reorder.spec.ts](../tests/e2e/track-reorder.spec.ts) 的「long-press drag reorders…」与「clicking the song main area still plays」                                                                                                 |
+| 重排后焦点必须回到被移动的那首歌（Preact 会重建该行 DOM 子树）                                                                                                                            | 「a focused row reorders with the keyboard」用 `expectRowFocused` 连续按方向键，焦点丢了就中断                                                                                                                                           |
+| 顺序无变化时不得写存储，否则 `updatedAt` 与跨标签页广播被无意义刷新                                                                                                                       | [track-order.test.ts](../tests/track-order.test.ts) 的 "reports no change when the insert position keeps the order"                                                                                                                      |
+| 拖动靠近列表上下边缘必须持续自动滚动，指针静止也要滚                                                                                                                                      | [track-reorder.spec.ts](../tests/e2e/track-reorder.spec.ts) 的长列表用例；把 `edgeScrollStep` 改成 `return 0` 会让其中两条失败（已做红→绿验证）                                                                                          |
+| 设置分区默认全部折叠、彼此互不影响、下拉箭头贴同一列右边缘                                                                                                                                | [settings.spec.ts](../tests/e2e/settings.spec.ts) 的 "toggles the appearance section…"；断言箭头前必须先等 `transform` 过渡结束，旋转中 `getBoundingClientRect()` 会临时变宽                                                             |
+
+维护约定：
+
+1. 先写检查再写规则。新条目必须是「把对应功能故意弄坏，这条会红」的形式，否则不要进表。
+2. 每条检查做一次红→绿验证：功能改坏必须失败，只改内部变量名必须通过。两边都不动或两边都红，说明测的是实现细节而不是行为。
+3. 不写「假装测试」：断言被测函数自己的中间变量、只验证 mock 被调用、或复制一遍实现再对比，都不算证据。
+
 ## 真实网站烟雾测试
 
 该测试访问一个公开 Bilibili 视频并注入正式构建，检查媒体元素定位和悬浮面板挂载。发布前还应在纯音频模式下检查网络面板：播放清单中的音频分片会被请求，视频分片不会被请求。它使用独立无登录浏览器环境，不读取个人浏览器数据：
