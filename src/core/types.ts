@@ -43,6 +43,7 @@ export interface AppData {
   playlists: Playlist[];
   activePlaylistId: string;
   playMode: PlayMode;
+  /** Legacy compatibility field; runtime volume comes from the active media. */
   volume: number;
   playback: PlaybackSnapshot;
 }

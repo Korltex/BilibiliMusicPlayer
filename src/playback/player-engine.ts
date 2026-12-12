@@ -61,13 +61,6 @@ export class PlayerEngine {
 
   start(): void {
     this.store.start();
-    // 运行时状态里只有音量没有别的来源：没有媒体时 `syncRuntime()` 直接返回，
-    // 所以必须先把已存音量播种进来，否则「等待播放器」的页面一开始就显示
-    // `INITIAL_RUNTIME_STATE` 的 1，与真实音量不一致。
-    this.state.value = {
-      ...this.state.peek(),
-      volume: this.store.data.peek().volume,
-    };
     // 先定上下文并补回 URL 标记，再启动媒体定位：媒体一出现就会触发续播，
     // 而续播会消费 `resumeRequested`——标记必须在它被消费之前补上。
     this.syncPlaylistContext();
@@ -164,35 +157,22 @@ export class PlayerEngine {
     this.syncRuntime();
   }
 
-  /**
-   * 设置音量。
-   *
-   * 有媒体时 `media.volume` 会触发 `volumechange`，`syncRuntime()` 顺手把值抄回
-   * 运行时状态；但**没有媒体时没有任何事件**，受控的音量条会继续读旧值，把用户
-   * 拖出来的位置覆盖回去（表现为「拖了没反应，音量却真的改了」）。所以这里无条件
-   * 写一次状态，让运行时状态自己成为权威来源，而不是等媒体事件反推。
-   */
+  /** 只调整当前已绑定媒体；不保存音量供之后的媒体或标签页继承。 */
   setVolume(volume: number): void {
     const normalized = clamp(volume, 0, 1);
-    this.store.setVolume(normalized);
-    if (this.media) {
-      this.media.volume = normalized;
-      this.media.muted = false;
+    if (!this.media) {
+      this.state.value = {
+        ...this.state.peek(),
+        volume: normalized,
+      };
+      return;
     }
-    this.state.value = {
-      ...this.state.peek(),
-      volume: normalized,
-      muted: false,
-    };
+
+    this.media.volume = normalized;
+    this.syncRuntime();
   }
 
-  /**
-   * 切换静音。
-   *
-   * 有媒体时交给媒体自己的 `muted`，由 `volumechange` 回写状态；没有媒体时没有
-   * 可改的对象，但静音意图要留在运行时状态里，至少让按钮有反馈，并在
-   * `bindMedia()` 绑到媒体时补上（见该方法的 `muted` 处理）。
-   */
+  /** 切换当前已绑定媒体的静音；不把该意图应用到之后绑定的媒体。 */
   toggleMute(): void {
     if (this.media) {
       this.media.muted = !this.media.muted;
@@ -318,20 +298,11 @@ export class PlayerEngine {
       const playbackContext = this.state.peek().playbackContext;
       this.state.value = {
         ...INITIAL_RUNTIME_STATE,
-        volume: this.store.data.peek().volume,
-        // 静音是「本标签页的用户意图」，媒体消失后仍然保留，等下一个媒体绑上来再应用。
-        muted: this.state.peek().muted,
         playbackContext,
       };
       return;
     }
 
-    media.volume = this.store.data.peek().volume;
-    // 只在用户确实静音过时才接管媒体的 muted；否则保留媒体自己的状态，
-    // 由随后的 `syncRuntime()` 读回真实值，避免覆盖 B 站播放器的初始静音设置。
-    if (this.state.peek().muted) {
-      media.muted = true;
-    }
     const controller = new AbortController();
     const options = { signal: controller.signal };
     this.mediaEvents = controller;

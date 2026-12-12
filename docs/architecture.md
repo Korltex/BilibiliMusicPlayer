@@ -96,13 +96,13 @@ GM_removeValueChangeListener
 
 界面偏好单独使用 `bilibili-music-player:settings`（`{ version: 1, openMode }`），与布局数据分开：布局只描述位置和形态，且被测试逐字断言，把偏好混进去会强迫布局做一次没有必要的迁移。`openMode` 取值 `remember | full | minimal`，默认 `remember`（沿用布局里记录的 `lastOpenMode`），因此老用户升级后行为不变。
 
-歌单、歌曲和音量保存在共享 GM 存储中；播放模式、当前歌曲、进度和恢复播放请求则保存在本标签页的 `sessionStorage`。因此刷新或跨 BV 切歌会保留本标签页的播放会话，关闭标签页后播放会话自然结束。
+歌单和歌曲保存在共享 GM 存储中；播放模式、当前歌曲、进度和恢复播放请求则保存在本标签页的 `sessionStorage`。因此刷新或跨 BV 切歌会保留本标签页的播放会话，关闭标签页后播放会话自然结束。旧版 `AppData.volume` 字段为兼容仍保留，但不再作为新标签页或新媒体的音量来源。
 
 **「当前选中的歌单」是例外：它同时写两份。** `AppData.activePlaylistId`（共享 GM 存储）是「上次使用的歌单」，用于新标签页 / 关闭浏览器后重新打开时的恢复；`PlaybackSession.activePlaylistId`（`sessionStorage`）是本标签页当前生效值。恢复时的取值顺序是：会话里的歌单（有效则用）→ 共享数据里的 `activePlaylistId`（有效则用）→ 第一个可用歌单，见 `resolvePlaylistId()`。因此刷新仍按本标签页会话恢复，新会话则回落到共享记录；记录的歌单被删除时自动降级到仍存在的歌单。
 
 歌单重命名只改共享数据里的 `name` 与 `updatedAt`（`AppStore.renamePlaylist()`）：不新增字段、不需要迁移，`id`、歌曲数组、`createdAt` 与「上次使用的歌单」都不动，也不写本标签页会话，所以正在播放的歌曲与进度不受影响。
 
-音量的显示以运行时状态为准：`PlayerEngine.setVolume()` 写完共享存储后**直接**把钳制后的值写进 `state`，不依赖媒体的 `volumechange`；`start()` 用已存音量播种运行时状态，`bindMedia()` 再把它应用到媒体元素上。媒体还没绑定（首页、视频页 `<video>` 尚未插入、站内切换的空档）时，用户照样能拖动音量条并立刻看到反馈，媒体出现后自动生效；静音同理，没有媒体时只改运行时状态，绑定媒体时按需补 `media.muted = true`（未静音则不覆盖媒体自己的初始状态）。值没变化时不写存储，避免一次拖动产生十几帧 `GM_setValue` 与跨标签页广播。
+音量和静音以当前网页媒体元素为准：`PlayerEngine.bindMedia()` 只绑定事件并通过 `syncRuntime()` 读取其 `volume` / `muted`，不在启动或媒体替换时应用插件旧值。插件音量/静音控件仍可操作，但只修改当前已绑定的媒体，不写入共享存储，也不把无媒体时的临时 UI 值应用到稍后出现的媒体。新标签页或新媒体的继承完全由 Bilibili 网页播放器决定；插件监听 `volumechange` 更新显示。旧 `AppData.volume` 字段保留以兼容已有数据，但不参与音量控制。
 
 播放进度最多每十秒保存一次，并在 `pagehide` 时补充保存，避免高频持久化写入。
 
