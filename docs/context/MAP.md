@@ -20,7 +20,7 @@
 
 ## 版本、配置与产物
 
-- 包名、当前版本和 npm 命令以根目录 [package.json](../../package.json) 为准；本次核对到的版本为 `0.1.9`。
+- 包名、当前版本和 npm 命令以根目录 [package.json](../../package.json) 为准；本次核对到的版本为 `0.1.11`。
 - 用户脚本入口、匹配规则、输出文件名和元数据文件选项以 [vite.config.ts](../../vite.config.ts) 为准。当前配置指定入口 `src/entry.tsx`、产物名 `bilibili-music-player.user.js`，并启用元数据文件。
 - 当前工作区可见产物为 `dist/bilibili-music-player.user.js` 与 `dist/bilibili-music-player.meta.js`。这是路径核对，不代表本次运行过构建或安装了产物。
 - README 说明目标运行环境为浏览器中的 Tampermonkey。实际用户脚本安装来源、托管地址或发布位置：待核实。

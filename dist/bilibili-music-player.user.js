@@ -4,7 +4,7 @@
 // @name:zh-CN         Bilibili 音乐播放器
 // @name:zh-TW         Bilibili 音樂播放器
 // @namespace          bilibili-music-player
-// @version            0.1.10
+// @version            0.1.11
 // @author             Korltex
 // @description        A music playlist player for Bilibili videos.
 // @description:en     A music playlist player for Bilibili videos.
@@ -1819,7 +1819,7 @@
 	].join("\n");
 	var _style = (b, a = document.createElement("style")) => (a.append(b), a);
 	var styles_css_default = _style(styles_default);
-	var version = "0.1.10";
+	var version = "0.1.11";
 	function SvgIcon({ size = 24, strokeWidth = 2, children, ...props }) {
 		return (0, preact_jsx_runtime.jsx)("svg", {
 			xmlns: "http://www.w3.org/2000/svg",
@@ -3838,7 +3838,7 @@
 										(0, preact_jsx_runtime.jsx)("dt", { children: "应用" }),
 										(0, preact_jsx_runtime.jsx)("dd", { children: "Bilibili 音乐播放器" }),
 										(0, preact_jsx_runtime.jsx)("dt", { children: "版本" }),
-										(0, preact_jsx_runtime.jsx)("dd", { children: "0.1.10" }),
+										(0, preact_jsx_runtime.jsx)("dd", { children: "0.1.11" }),
 										(0, preact_jsx_runtime.jsx)("dt", { children: "许可" }),
 										(0, preact_jsx_runtime.jsx)("dd", { children: "MIT License" }),
 										(0, preact_jsx_runtime.jsx)("dt", { children: "存储" }),
