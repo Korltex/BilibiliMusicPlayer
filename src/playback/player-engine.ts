@@ -197,6 +197,7 @@ export class PlayerEngine {
   }
 
   playTrack(track: Track): void {
+    this.store.consumeShuffleTrack(track.id);
     this.store.requestTrack(track);
     this.setPlaybackContext("playlist");
 
@@ -216,12 +217,15 @@ export class PlayerEngine {
     const playlist = data.playlists.find(
       (item) => item.id === session.playback.playlistId,
     );
-    const track = selectAdjacentTrack(
-      playlist,
-      session.playback.trackId,
-      session.playMode,
-      { direction: 1, automatic },
-    );
+    const track =
+      session.playMode === "shuffle"
+        ? this.store.takeNextShuffleTrack()
+        : selectAdjacentTrack(
+            playlist,
+            session.playback.trackId,
+            session.playMode,
+            { direction: 1, automatic },
+          );
 
     if (!track) {
       if (automatic) {

@@ -32,10 +32,18 @@ export interface PlaybackSnapshot {
   updatedAt: number;
 }
 
+/** 当前歌单随机轮次：剩余抽选顺序与本轮已消费的条目 ID。 */
+export interface ShuffleBagState {
+  playlistId: string;
+  pendingTrackIds: string[];
+  consumedTrackIds: string[];
+}
+
 export interface PlaybackSession {
   activePlaylistId: string;
   playMode: PlayMode;
   playback: PlaybackSnapshot;
+  shuffleBag?: ShuffleBagState;
 }
 
 export interface AppData {

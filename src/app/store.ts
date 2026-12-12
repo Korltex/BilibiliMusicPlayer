@@ -8,6 +8,12 @@ import type {
   Track,
 } from "../core/types";
 import {
+  consumeShuffleTrack,
+  createShuffleBag,
+  reconcileShuffleBag,
+  takeNextShuffleTrack as takeNextShuffleBagTrack,
+} from "../playback/queue";
+import {
   createPlaybackSession,
   PlaybackSessionRepository,
 } from "../storage/playback-session";
@@ -173,6 +179,7 @@ export class AppStore {
     this.commitSession((session) => ({
       ...session,
       activePlaylistId,
+      shuffleBag: undefined,
       playback: {
         playlistId: activePlaylistId,
         currentTime: 0,
@@ -339,7 +346,81 @@ export class AppStore {
   }
 
   setPlayMode(playMode: PlayMode): void {
-    this.commitSession((session) => ({ ...session, playMode }));
+    const playlist = this.activePlaylist;
+    this.commitSession((session) => {
+      if (playMode !== "shuffle") {
+        return { ...session, playMode };
+      }
+
+      let shuffleBag =
+        reconcileShuffleBag(session.shuffleBag, playlist) ??
+        createShuffleBag(playlist);
+      if (
+        session.playback.playlistId === playlist.id &&
+        session.playback.trackId
+      ) {
+        shuffleBag = consumeShuffleTrack(shuffleBag, session.playback.trackId);
+      }
+
+      return { ...session, playMode, shuffleBag };
+    });
+  }
+
+  takeNextShuffleTrack(): Track | undefined {
+    const session = this.session.peek();
+    const playlist = this.data
+      .peek()
+      .playlists.find((item) => item.id === session.activePlaylistId);
+    if (!playlist) {
+      return undefined;
+    }
+
+    let shuffleBag = reconcileShuffleBag(session.shuffleBag, playlist);
+    if (!shuffleBag) {
+      shuffleBag = createShuffleBag(playlist);
+    }
+    if (
+      session.playback.playlistId === playlist.id &&
+      session.playback.trackId
+    ) {
+      shuffleBag = consumeShuffleTrack(shuffleBag, session.playback.trackId);
+    }
+
+    const selection = takeNextShuffleBagTrack(
+      playlist,
+      shuffleBag,
+      session.playback.trackId,
+    );
+    this.commitSession((current) => ({
+      ...current,
+      shuffleBag: selection.bag,
+    }));
+    return selection.track;
+  }
+
+  consumeShuffleTrack(trackId: string): void {
+    const session = this.session.peek();
+    if (session.playMode !== "shuffle") {
+      return;
+    }
+
+    const playlist = this.data
+      .peek()
+      .playlists.find((item) => item.id === session.activePlaylistId);
+    if (!playlist?.tracks.some((track) => track.id === trackId)) {
+      return;
+    }
+
+    const shuffleBag =
+      reconcileShuffleBag(session.shuffleBag, playlist) ??
+      createShuffleBag(playlist);
+    const nextShuffleBag = consumeShuffleTrack(shuffleBag, trackId);
+    if (nextShuffleBag !== session.shuffleBag) {
+      this.commitSession((current) => ({
+        ...current,
+        shuffleBag: nextShuffleBag,
+      }));
+    }
   }
 
   requestTrack(track: Track, currentTime = track.startTime): void {
@@ -408,6 +489,7 @@ export class AppStore {
     this.commitSession((session) => ({
       ...session,
       activePlaylistId: playlistId,
+      shuffleBag: undefined,
       playback: {
         playlistId,
         currentTime: 0,
@@ -447,9 +529,14 @@ export class AppStore {
     const activePlaylistChanged =
       activePlaylist.id !== session.activePlaylistId;
     const playbackNeedsReset = activePlaylistChanged || !trackStillExists;
+    const shuffleBag = activePlaylistChanged
+      ? undefined
+      : reconcileShuffleBag(session.shuffleBag, activePlaylist);
+    const shuffleBagChanged = shuffleBag !== session.shuffleBag;
     if (
       !playbackNeedsReset &&
-      session.playback.playlistId === activePlaylist.id
+      session.playback.playlistId === activePlaylist.id &&
+      !shuffleBagChanged
     ) {
       return;
     }
@@ -458,6 +545,7 @@ export class AppStore {
     this.commitSession((current) => ({
       ...current,
       activePlaylistId: activePlaylist.id,
+      shuffleBag,
       playback: playbackNeedsReset
         ? {
             playlistId: activePlaylist.id,

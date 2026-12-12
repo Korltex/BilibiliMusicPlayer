@@ -4,7 +4,9 @@ import type {
   PlaybackSnapshot,
   PlayMode,
   Playlist,
+  ShuffleBagState,
 } from "../core/types";
+import { reconcileShuffleBag } from "../playback/queue";
 
 export const PLAYBACK_SESSION_KEY = "bilibili-music-player:playback-session";
 
@@ -41,11 +43,13 @@ export function migratePlaybackSession(
   const activePlaylistId = resolvePlaylistId(data, candidate.activePlaylistId);
   const playlist = data.playlists.find((item) => item.id === activePlaylistId)!;
   const playback = migratePlaybackSnapshot(candidate.playback, playlist, now);
+  const shuffleBag = migrateShuffleBag(candidate.shuffleBag, playlist);
 
   return {
     activePlaylistId,
     playMode: isPlayMode(candidate.playMode) ? candidate.playMode : "list-loop",
     playback,
+    ...(shuffleBag ? { shuffleBag } : {}),
   };
 }
 
@@ -123,6 +127,28 @@ function migratePlaybackSnapshot(
     resumeRequested: candidate?.resumeRequested === true,
     updatedAt: typeof updatedAt === "number" ? updatedAt : now,
   };
+}
+
+function migrateShuffleBag(
+  raw: unknown,
+  playlist: Playlist,
+): ShuffleBagState | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+
+  const candidate = raw as Partial<ShuffleBagState>;
+  if (
+    candidate.playlistId !== playlist.id ||
+    !Array.isArray(candidate.pendingTrackIds) ||
+    !Array.isArray(candidate.consumedTrackIds) ||
+    !candidate.pendingTrackIds.every((id) => typeof id === "string") ||
+    !candidate.consumedTrackIds.every((id) => typeof id === "string")
+  ) {
+    return undefined;
+  }
+
+  return reconcileShuffleBag(candidate as ShuffleBagState, playlist);
 }
 
 function createPlaybackSnapshot(

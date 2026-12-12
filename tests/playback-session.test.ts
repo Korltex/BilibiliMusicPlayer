@@ -71,6 +71,92 @@ describe("playback session", () => {
     });
   });
 
+  it("restores a shuffle bag and cleans invalid or duplicate Track IDs", () => {
+    const data = createDefaultData(100);
+    data.playlists[0].tracks = [
+      {
+        id: "track-a",
+        bvid: "BV-same",
+        title: "A",
+        startTime: 0,
+        duration: 120,
+        addedAt: 100,
+        source: "manual",
+      },
+      {
+        id: "track-b",
+        bvid: "BV-same",
+        title: "B",
+        startTime: 0,
+        duration: 120,
+        addedAt: 100,
+        source: "manual",
+      },
+      {
+        id: "track-c",
+        bvid: "BV-c",
+        title: "C",
+        startTime: 0,
+        duration: 120,
+        addedAt: 100,
+        source: "manual",
+      },
+    ];
+
+    const session = migratePlaybackSession(
+      {
+        activePlaylistId: data.activePlaylistId,
+        playMode: "shuffle",
+        playback: {
+          playlistId: data.activePlaylistId,
+          trackId: "track-a",
+          currentTime: 0,
+          resumeRequested: false,
+          updatedAt: 100,
+        },
+        shuffleBag: {
+          playlistId: data.activePlaylistId,
+          pendingTrackIds: ["track-b", "deleted", "track-a", "track-b"],
+          consumedTrackIds: ["track-a", "deleted"],
+        },
+      },
+      data,
+      200,
+    );
+
+    expect(session.shuffleBag?.playlistId).toBe(data.activePlaylistId);
+    expect(session.shuffleBag?.consumedTrackIds).toEqual(["track-a"]);
+    expect([...session.shuffleBag!.pendingTrackIds].sort()).toEqual([
+      "track-b",
+      "track-c",
+    ]);
+  });
+
+  it("discards shuffle state from a different playlist or malformed session", () => {
+    const data = createDefaultData(100);
+    const session = migratePlaybackSession(
+      {
+        activePlaylistId: data.activePlaylistId,
+        playMode: "shuffle",
+        playback: {
+          playlistId: data.activePlaylistId,
+          currentTime: 0,
+          resumeRequested: false,
+          updatedAt: 100,
+        },
+        shuffleBag: {
+          playlistId: "another-playlist",
+          pendingTrackIds: [],
+          consumedTrackIds: [],
+        },
+      },
+      data,
+      200,
+    );
+
+    expect(session.shuffleBag).toBeUndefined();
+  });
+
   it("clears playback when its song no longer belongs to the selected playlist", () => {
     const data = createDefaultData(100);
 

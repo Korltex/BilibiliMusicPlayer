@@ -5980,6 +5980,101 @@
 			]
 		});
 	}
+	function selectAdjacentTrack(playlist, currentTrackId, mode, options) {
+		const tracks = playlist?.tracks ?? [];
+		if (tracks.length === 0) return;
+		const currentIndex = tracks.findIndex((track) => track.id === currentTrackId);
+		if (currentIndex === -1) return options.direction === 1 ? tracks[0] : tracks[tracks.length - 1];
+		if (mode === "single-loop" && options.automatic) return tracks[currentIndex];
+		if (mode === "shuffle" && tracks.length > 1) {
+			const random = options.random ?? Math.random;
+			return tracks[(currentIndex + (1 + Math.floor(random() * (tracks.length - 1)))) % tracks.length];
+		}
+		const nextIndex = currentIndex + options.direction;
+		if (nextIndex >= 0 && nextIndex < tracks.length) return tracks[nextIndex];
+		if (mode === "list-loop" || mode === "single-loop") return tracks[(nextIndex + tracks.length) % tracks.length];
+	}
+	function createShuffleBag(playlist, random = Math.random) {
+		return {
+			playlistId: playlist.id,
+			pendingTrackIds: shuffleTrackIds(playlist, random),
+			consumedTrackIds: []
+		};
+	}
+	function reconcileShuffleBag(bag, playlist, random = Math.random) {
+		if (!bag || bag.playlistId !== playlist.id) return;
+		const playlistIds = uniqueTrackIds(playlist);
+		const validIds = new Set(playlistIds);
+		const consumedTrackIds = uniqueIds(bag.consumedTrackIds).filter((id) => validIds.has(id));
+		const consumedIds = new Set(consumedTrackIds);
+		const pendingTrackIds = uniqueIds(bag.pendingTrackIds).filter((id) => validIds.has(id) && !consumedIds.has(id));
+		const knownIds = new Set([...consumedTrackIds, ...pendingTrackIds]);
+		for (const id of playlistIds) {
+			if (knownIds.has(id)) continue;
+			const insertionIndex = randomIndex(pendingTrackIds.length + 1, random);
+			pendingTrackIds.splice(insertionIndex, 0, id);
+			knownIds.add(id);
+		}
+		if (sameIds(consumedTrackIds, bag.consumedTrackIds) && sameIds(pendingTrackIds, bag.pendingTrackIds)) return bag;
+		return {
+			...bag,
+			consumedTrackIds,
+			pendingTrackIds
+		};
+	}
+	function consumeShuffleTrack(bag, trackId) {
+		if (!bag.pendingTrackIds.includes(trackId)) return bag;
+		return {
+			...bag,
+			pendingTrackIds: bag.pendingTrackIds.filter((id) => id !== trackId),
+			consumedTrackIds: [...bag.consumedTrackIds, trackId]
+		};
+	}
+	function takeNextShuffleTrack(playlist, bag, previousTrackId, random = Math.random) {
+		if (uniqueTrackIds(playlist).length === 0) return { bag: {
+			playlistId: playlist.id,
+			pendingTrackIds: [],
+			consumedTrackIds: []
+		} };
+		let nextBag = reconcileShuffleBag(bag, playlist, random);
+		if (!nextBag) nextBag = createShuffleBag(playlist, random);
+		if (nextBag.pendingTrackIds.length === 0) nextBag = {
+			playlistId: playlist.id,
+			pendingTrackIds: shuffleTrackIds(playlist, random, previousTrackId),
+			consumedTrackIds: []
+		};
+		const trackId = nextBag.pendingTrackIds[0];
+		if (!trackId) return { bag: nextBag };
+		const track = playlist.tracks.find((item) => item.id === trackId);
+		return {
+			bag: consumeShuffleTrack(nextBag, trackId),
+			track
+		};
+	}
+	function shuffleTrackIds(playlist, random, avoidFirstId) {
+		const ids = uniqueTrackIds(playlist);
+		for (let index = ids.length - 1; index > 0; index -= 1) {
+			const swapIndex = randomIndex(index + 1, random);
+			[ids[index], ids[swapIndex]] = [ids[swapIndex], ids[index]];
+		}
+		if (ids.length > 1 && ids[0] === avoidFirstId) {
+			const swapIndex = 1 + randomIndex(ids.length - 1, random);
+			[ids[0], ids[swapIndex]] = [ids[swapIndex], ids[0]];
+		}
+		return ids;
+	}
+	function uniqueTrackIds(playlist) {
+		return [...new Set(playlist.tracks.map((track) => track.id))];
+	}
+	function uniqueIds(ids) {
+		return [...new Set(ids)];
+	}
+	function randomIndex(length, random) {
+		return Math.min(length - 1, Math.max(0, Math.floor(random() * length)));
+	}
+	function sameIds(left, right) {
+		return left.length === right.length && left.every((id, index) => id === right[index]);
+	}
 	var PLAYBACK_SESSION_KEY = "bilibili-music-player:playback-session";
 	var PLAY_MODES = [
 		"sequence",
@@ -6001,10 +6096,12 @@
 		const activePlaylistId = resolvePlaylistId(data, candidate.activePlaylistId);
 		const playlist = data.playlists.find((item) => item.id === activePlaylistId);
 		const playback = migratePlaybackSnapshot(candidate.playback, playlist, now);
+		const shuffleBag = migrateShuffleBag(candidate.shuffleBag, playlist);
 		return {
 			activePlaylistId,
 			playMode: isPlayMode(candidate.playMode) ? candidate.playMode : "list-loop",
-			playback
+			playback,
+			...shuffleBag ? { shuffleBag } : {}
 		};
 	}
 	var PlaybackSessionRepository = class {
@@ -6046,6 +6143,12 @@
 			resumeRequested: candidate?.resumeRequested === true,
 			updatedAt: typeof updatedAt === "number" ? updatedAt : now
 		};
+	}
+	function migrateShuffleBag(raw, playlist) {
+		if (!raw || typeof raw !== "object") return;
+		const candidate = raw;
+		if (candidate.playlistId !== playlist.id || !Array.isArray(candidate.pendingTrackIds) || !Array.isArray(candidate.consumedTrackIds) || !candidate.pendingTrackIds.every((id) => typeof id === "string") || !candidate.consumedTrackIds.every((id) => typeof id === "string")) return;
+		return reconcileShuffleBag(candidate, playlist);
 	}
 	function createPlaybackSnapshot(playlistId, now) {
 		return {
@@ -6160,6 +6263,7 @@
 			this.commitSession((session) => ({
 				...session,
 				activePlaylistId,
+				shuffleBag: void 0,
 				playback: {
 					playlistId: activePlaylistId,
 					currentTime: 0,
@@ -6244,9 +6348,44 @@
 			}));
 		}
 		setPlayMode(playMode) {
-			this.commitSession((session) => ({
-				...session,
-				playMode
+			const playlist = this.activePlaylist;
+			this.commitSession((session) => {
+				if (playMode !== "shuffle") return {
+					...session,
+					playMode
+				};
+				let shuffleBag = reconcileShuffleBag(session.shuffleBag, playlist) ?? createShuffleBag(playlist);
+				if (session.playback.playlistId === playlist.id && session.playback.trackId) shuffleBag = consumeShuffleTrack(shuffleBag, session.playback.trackId);
+				return {
+					...session,
+					playMode,
+					shuffleBag
+				};
+			});
+		}
+		takeNextShuffleTrack() {
+			const session = this.session.peek();
+			const playlist = this.data.peek().playlists.find((item) => item.id === session.activePlaylistId);
+			if (!playlist) return;
+			let shuffleBag = reconcileShuffleBag(session.shuffleBag, playlist);
+			if (!shuffleBag) shuffleBag = createShuffleBag(playlist);
+			if (session.playback.playlistId === playlist.id && session.playback.trackId) shuffleBag = consumeShuffleTrack(shuffleBag, session.playback.trackId);
+			const selection = takeNextShuffleTrack(playlist, shuffleBag, session.playback.trackId);
+			this.commitSession((current) => ({
+				...current,
+				shuffleBag: selection.bag
+			}));
+			return selection.track;
+		}
+		consumeShuffleTrack(trackId) {
+			const session = this.session.peek();
+			if (session.playMode !== "shuffle") return;
+			const playlist = this.data.peek().playlists.find((item) => item.id === session.activePlaylistId);
+			if (!playlist?.tracks.some((track) => track.id === trackId)) return;
+			const nextShuffleBag = consumeShuffleTrack(reconcileShuffleBag(session.shuffleBag, playlist) ?? createShuffleBag(playlist), trackId);
+			if (nextShuffleBag !== session.shuffleBag) this.commitSession((current) => ({
+				...current,
+				shuffleBag: nextShuffleBag
 			}));
 		}
 		requestTrack(track, currentTime = track.startTime) {
@@ -6294,6 +6433,7 @@
 			this.commitSession((session) => ({
 				...session,
 				activePlaylistId: playlistId,
+				shuffleBag: void 0,
 				playback: {
 					playlistId,
 					currentTime: 0,
@@ -6317,12 +6457,16 @@
 			const session = this.session.peek();
 			const activePlaylist = data.playlists.find((playlist) => playlist.id === session.activePlaylistId) ?? data.playlists[0];
 			const trackStillExists = session.playback.trackId ? activePlaylist.tracks.some((track) => track.id === session.playback.trackId) : true;
-			const playbackNeedsReset = activePlaylist.id !== session.activePlaylistId || !trackStillExists;
-			if (!playbackNeedsReset && session.playback.playlistId === activePlaylist.id) return;
+			const activePlaylistChanged = activePlaylist.id !== session.activePlaylistId;
+			const playbackNeedsReset = activePlaylistChanged || !trackStillExists;
+			const shuffleBag = activePlaylistChanged ? void 0 : reconcileShuffleBag(session.shuffleBag, activePlaylist);
+			const shuffleBagChanged = shuffleBag !== session.shuffleBag;
+			if (!playbackNeedsReset && session.playback.playlistId === activePlaylist.id && !shuffleBagChanged) return;
 			const now = Date.now();
 			this.commitSession((current) => ({
 				...current,
 				activePlaylistId: activePlaylist.id,
+				shuffleBag,
 				playback: playbackNeedsReset ? {
 					playlistId: activePlaylist.id,
 					currentTime: 0,
@@ -6817,20 +6961,6 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 	function nowPlayingEquals(left, right) {
 		return left.trackId === right.trackId && left.title === right.title && left.uploader === right.uploader && left.cover === right.cover && left.startTime === right.startTime && left.endTime === right.endTime && left.storedDuration === right.storedDuration;
 	}
-	function selectAdjacentTrack(playlist, currentTrackId, mode, options) {
-		const tracks = playlist?.tracks ?? [];
-		if (tracks.length === 0) return;
-		const currentIndex = tracks.findIndex((track) => track.id === currentTrackId);
-		if (currentIndex === -1) return options.direction === 1 ? tracks[0] : tracks[tracks.length - 1];
-		if (mode === "single-loop" && options.automatic) return tracks[currentIndex];
-		if (mode === "shuffle" && tracks.length > 1) {
-			const random = options.random ?? Math.random;
-			return tracks[(currentIndex + (1 + Math.floor(random() * (tracks.length - 1)))) % tracks.length];
-		}
-		const nextIndex = currentIndex + options.direction;
-		if (nextIndex >= 0 && nextIndex < tracks.length) return tracks[nextIndex];
-		if (mode === "list-loop" || mode === "single-loop") return tracks[(nextIndex + tracks.length) % tracks.length];
-	}
 	var INITIAL_RUNTIME_STATE = {
 		mediaReady: false,
 		playing: false,
@@ -6959,6 +7089,7 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 			this.exitPlaylistContext();
 		}
 		playTrack(track) {
+			this.store.consumeShuffleTrack(track.id);
 			this.store.requestTrack(track);
 			this.setPlaybackContext("playlist");
 			if (!this.isCurrentPage(track)) {
@@ -6972,7 +7103,8 @@ html[${ROOT_ATTRIBUTE}="active"] video.bpx-player-video {
 		next(automatic = false) {
 			const data = this.store.data.peek();
 			const session = this.store.session.peek();
-			const track = selectAdjacentTrack(data.playlists.find((item) => item.id === session.playback.playlistId), session.playback.trackId, session.playMode, {
+			const playlist = data.playlists.find((item) => item.id === session.playback.playlistId);
+			const track = session.playMode === "shuffle" ? this.store.takeNextShuffleTrack() : selectAdjacentTrack(playlist, session.playback.trackId, session.playMode, {
 				direction: 1,
 				automatic
 			});

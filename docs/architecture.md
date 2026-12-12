@@ -96,7 +96,7 @@ GM_removeValueChangeListener
 
 界面偏好单独使用 `bilibili-music-player:settings`（`{ version: 1, openMode }`），与布局数据分开：布局只描述位置和形态，且被测试逐字断言，把偏好混进去会强迫布局做一次没有必要的迁移。`openMode` 取值 `remember | full | minimal`，默认 `remember`（沿用布局里记录的 `lastOpenMode`），因此老用户升级后行为不变。
 
-歌单和歌曲保存在共享 GM 存储中；播放模式、当前歌曲、进度和恢复播放请求则保存在本标签页的 `sessionStorage`。因此刷新或跨 BV 切歌会保留本标签页的播放会话，关闭标签页后播放会话自然结束。旧版 `AppData.volume` 字段为兼容仍保留，但不再作为新标签页或新媒体的音量来源。
+歌单和歌曲保存在共享 GM 存储中；播放模式、当前歌曲、进度、恢复播放请求和随机袋状态则保存在本标签页的 `sessionStorage`。随机袋以 `Track.id` 标识本轮已消费和待播条目；待播 ID 顺序就是当前随机顺序。跨 BV 导航与刷新会保留随机轮次，切换活动歌单会清空旧袋，临时切出随机模式会保留有效袋。关闭标签页后播放会话自然结束。旧版 `AppData.volume` 字段为兼容仍保留，但不再作为新标签页或新媒体的音量来源。
 
 **「当前选中的歌单」是例外：它同时写两份。** `AppData.activePlaylistId`（共享 GM 存储）是「上次使用的歌单」，用于新标签页 / 关闭浏览器后重新打开时的恢复；`PlaybackSession.activePlaylistId`（`sessionStorage`）是本标签页当前生效值。恢复时的取值顺序是：会话里的歌单（有效则用）→ 共享数据里的 `activePlaylistId`（有效则用）→ 第一个可用歌单，见 `resolvePlaylistId()`。因此刷新仍按本标签页会话恢复，新会话则回落到共享记录；记录的歌单被删除时自动降级到仍存在的歌单。
 

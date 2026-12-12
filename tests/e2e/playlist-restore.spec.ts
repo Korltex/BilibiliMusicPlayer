@@ -16,6 +16,7 @@ import { injectBuiltUserscript } from "../helpers/userscript";
 const URL_A = "https://www.bilibili.com/video/BV1RestoreA/";
 const URL_B = "https://www.bilibili.com/video/BV1RestoreB/";
 const URL_C = "https://www.bilibili.com/video/BV1RestoreC/";
+const URL_D = "https://www.bilibili.com/video/BV1RestoreD/";
 const DATA_KEY = "bilibili-music-player:data";
 const SESSION_KEY = "bilibili-music-player:playback-session";
 
@@ -39,9 +40,30 @@ const TRACK_B = {
   source: "manual" as const,
 };
 
+const TRACK_C = {
+  id: "track-restore-c",
+  bvid: "BV1RestoreC",
+  title: "恢复测试 C",
+  startTime: 0,
+  duration: 240,
+  addedAt: 1_000,
+  source: "manual" as const,
+};
+
+const TRACK_D = {
+  id: "track-restore-d",
+  bvid: "BV1RestoreD",
+  title: "恢复测试 D",
+  startTime: 0,
+  duration: 240,
+  addedAt: 1_000,
+  source: "manual" as const,
+};
+
 function createRestoreData(
   activePlaylistId = "playlist-a",
   playMode = "list-loop",
+  includeShuffleTracks = false,
 ) {
   return {
     version: 1,
@@ -56,7 +78,7 @@ function createRestoreData(
       {
         id: "playlist-b",
         name: "歌单 B",
-        tracks: [TRACK_B],
+        tracks: includeShuffleTracks ? [TRACK_B, TRACK_C, TRACK_D] : [TRACK_B],
         createdAt: 1_000,
         updatedAt: 1_000,
       },
@@ -281,6 +303,107 @@ test("restores the playlist in a new tab after playback ended", async ({
     expect(session.playback.resumeRequested).toBe(false);
   }
   await expect(tabB.locator(".track-row.active")).toHaveCount(0);
+});
+
+test("keeps the shuffle bag across cross-video navigation and refresh", async ({
+  context,
+  page,
+}) => {
+  await installGmApi(
+    context,
+    createRestoreData("playlist-a", "list-loop", true),
+  );
+  await page.addInitScript(
+    ({ sessionKey, session }) => {
+      if (sessionStorage.getItem(sessionKey) === null) {
+        sessionStorage.setItem(sessionKey, JSON.stringify(session));
+      }
+    },
+    {
+      sessionKey: SESSION_KEY,
+      session: {
+        activePlaylistId: "playlist-b",
+        playMode: "shuffle",
+        playback: {
+          playlistId: "playlist-b",
+          trackId: TRACK_B.id,
+          currentTime: 23,
+          resumeRequested: false,
+          updatedAt: 1_000,
+        },
+        shuffleBag: {
+          playlistId: "playlist-b",
+          pendingTrackIds: [TRACK_C.id, TRACK_D.id],
+          consumedTrackIds: [TRACK_B.id],
+        },
+      },
+    },
+  );
+  await routeVideoPage(page, URL_C, "恢复测试 C");
+  await routeVideoPage(page, URL_D, "恢复测试 D");
+  await openPlayer(page, URL_B, "恢复测试 B");
+
+  await page.getByLabel("下一首", { exact: true }).click();
+  await expect(page).toHaveURL(/BV1RestoreC/);
+  await installMockMedia(page);
+  await injectBuiltUserscript(page);
+
+  await expect.poll(() => isPaused(page)).toBe(false);
+  let session = await readSession(page);
+  expect(session.playback.trackId).toBe(TRACK_C.id);
+  expect(session.shuffleBag.pendingTrackIds).toEqual([TRACK_D.id]);
+  expect(session.shuffleBag.consumedTrackIds).toEqual([TRACK_B.id, TRACK_C.id]);
+
+  await page.reload();
+  await installMockMedia(page);
+  await injectBuiltUserscript(page);
+  await expect.poll(() => isPaused(page)).toBe(true);
+  session = await readSession(page);
+  expect(session.playback.trackId).toBe(TRACK_C.id);
+  expect(session.shuffleBag.pendingTrackIds).toEqual([TRACK_D.id]);
+  expect(session.shuffleBag.consumedTrackIds).toEqual([TRACK_B.id, TRACK_C.id]);
+});
+
+test("manual track selection consumes it and switching playlists clears the bag", async ({
+  context,
+  page,
+}) => {
+  await installGmApi(
+    context,
+    createRestoreData("playlist-a", "list-loop", true),
+  );
+  await openPlayer(page, URL_B, "恢复测试 B");
+  await playlistSelect(page).selectOption("playlist-b");
+  await page.getByLabel("列表循环", { exact: true }).click();
+  await page.getByLabel("单曲循环", { exact: true }).click();
+  await expect(page.getByLabel("随机播放", { exact: true })).toHaveCount(1);
+
+  await page
+    .locator(".track-row")
+    .filter({ hasText: TRACK_B.title })
+    .locator(".track-main")
+    .click();
+  await expect
+    .poll(async () => (await readSession(page))?.shuffleBag?.consumedTrackIds)
+    .toContain(TRACK_B.id);
+  const pendingBeforeModeToggle = (await readSession(page)).shuffleBag
+    .pendingTrackIds;
+  expect(pendingBeforeModeToggle).toHaveLength(2);
+  expect(pendingBeforeModeToggle).not.toContain(TRACK_B.id);
+
+  await page.getByLabel("随机播放", { exact: true }).click();
+  await page.getByLabel("顺序播放", { exact: true }).click();
+  await page.getByLabel("列表循环", { exact: true }).click();
+  await page.getByLabel("单曲循环", { exact: true }).click();
+  expect((await readSession(page)).shuffleBag.consumedTrackIds).toContain(
+    TRACK_B.id,
+  );
+  expect((await readSession(page)).shuffleBag.pendingTrackIds).toEqual(
+    pendingBeforeModeToggle,
+  );
+
+  await playlistSelect(page).selectOption("playlist-a");
+  expect((await readSession(page)).shuffleBag).toBeUndefined();
 });
 
 test("restores the playlist after closing the tab without playing", async ({
